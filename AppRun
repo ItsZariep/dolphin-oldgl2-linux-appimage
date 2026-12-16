@@ -1,0 +1,38 @@
+#!/bin/sh
+
+HERE="$(dirname "$(readlink -f "$0")")"
+
+# old fontconfig cannot parse a modern host fonts.conf
+export FONTCONFIG_FILE="$HERE/usr/etc/fonts/fonts.conf"
+export FONTCONFIG_PATH="$HERE/usr/etc/fonts"
+unset FC_CONFIG_DIR
+
+# GTK2: theme engines + bundled dark theme
+export GTK_PATH="$HERE/usr/lib/gtk-2.0"
+export GTK2_RC_FILES="$HERE/usr/share/themes/Dolphin-Dark/gtk-2.0/gtkrc"
+export GTK_DATA_PREFIX="$HERE/usr"
+export GIO_EXTRA_MODULES="$HERE/usr/lib/gio-empty"
+unset GTK_MODULES GTK2_MODULES
+
+# Pango 1.30: point it at a module list with the real (per-launch) AppDir path
+if [ -f "$HERE/usr/lib/pango/pango.modules.in" ]; then
+	TMPD="${XDG_RUNTIME_DIR:-/tmp}/dolphin-appimage-$(id -u)"
+	mkdir -p "$TMPD" && chmod 700 "$TMPD"
+	sed "s#@PANGO_MODS@#$HERE/usr/lib/pango/1.6.0/modules#g" "$HERE/usr/lib/pango/pango.modules.in" > "$TMPD/pango.modules"
+	printf '[Pango]\nModuleFiles=%s\n' "$TMPD/pango.modules" > "$TMPD/pangorc"
+	export PANGO_RC_FILE="$TMPD/pangorc"
+	grep -q '^/' "$TMPD/pango.modules" || echo "dolphin-appimage: warning: empty pango.modules" >&2
+fi
+
+if [ "${DOLPHIN_APPIMAGE_DEBUG:-0}" = 1 ]; then
+	echo "LD_LIBRARY_PATH=$HERE/usr/lib-deps (set just before exec)"
+	echo "FONTCONFIG_FILE=$FONTCONFIG_FILE"; echo "GTK2_RC_FILES=$GTK2_RC_FILES"; echo "PANGO_RC_FILE=${PANGO_RC_FILE:-unset}"
+	ls "$HERE/usr/lib/gtk-2.0/2.10.0/engines" 2>&1 | head
+	[ -f "$TMPD/pango.modules" ] && { echo "pango modules:"; grep -c '^/' "$TMPD/pango.modules"; }
+	LD_LIBRARY_PATH="$HERE/usr/lib-deps" ldd "$HERE/usr/bin/dolphin-emu" | grep -E 'pango|fontconfig|freetype|gtk-x11|cairo' 
+	export FC_DEBUG=1024
+fi
+
+export LD_LIBRARY_PATH="$HERE/usr/lib-deps${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+exec "$HERE/usr/bin/dolphin-emu" "$@"
